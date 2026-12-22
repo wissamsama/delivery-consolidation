@@ -6,11 +6,6 @@ It comes with a web interface, an API and a command-line runner.
 
 > The case data (released schedule, distances, carrier rate sheet) and the course material are **not included** in this repository.
 
-<p align="center">
-  <img src="docs/animations/consolidation.gif" width="85%" alt="Six partly empty trucks, one per due date, consolidated into three trucks on the planned departure days">
-</p>
-<p align="center"><sub>The idea in one picture: the same needs, delivered up to 7 days early on fixed weekdays, fill fewer trucks. Small made-up example, not case data.</sub></p>
-
 ## How the planner works
 
 ```mermaid
@@ -27,10 +22,15 @@ flowchart LR
 
 A truck never mixes two couples, so without smoothing every couple can be planned on its own (and in parallel). For a couple and a candidate set of weekdays, the **nodes** are the possible departure days, in date order. Because a delivery covers the needs up to the next delivery (excluded), a plan is fully defined by its departure days, and its cost is a sum over consecutive departures:
 
-<p align="center">
-  <img src="docs/animations/shortest_path.gif" width="90%" alt="Dynamic programming over the departure days of one couple: candidate edges are evaluated node by node, edges needing more than 7 days of advance are rejected, and the shortest path is traced back">
-</p>
-<p align="center"><sub>The recurrence below, run on a small made-up example: each node gets its best cost F, then the shortest path is traced back from the end.</sub></p>
+```mermaid
+flowchart LR
+    S(("start")) --> D1["departure 1"]
+    D1 --> D2["departure 2"] --> D3["departure 3"] --> D4["departure 4"] --> E(("end"))
+    D1 -.-> D3
+    D2 -.-> D4
+    D1 -.-> D4
+    D3 -.-> E
+```
 
 **Notation.** For one couple, each need $n$ has a due date $t_n$, a weight $w_n$ and a volume $v_n$; the supplier is at distance $\delta$. For a candidate set of weekdays $D$, the possible departure dates are $d_1 < d_2 < \dots < d_m$ (the days of $D$ from the start of the plan to the last need, a public holiday being moved to the previous working day). Set $d_{m+1} = +\infty$.
 
@@ -67,11 +67,6 @@ The graph is acyclic (edges only go forward in time), so $F^\star$ is the **cost
 **Same weekdays every week.** When the best path does not use every day of $D$, or never reaches $|D|$ departures in one week, a second pass runs the same recurrence on an extended state $(j, \text{days used}, \text{busiest week reached}, \text{week}, \text{count})$ and keeps only the paths that use every day of $D$ and fill $|D|$ departures in at least one week.
 
 ### All couples of a plant: smoothing
-
-<p align="center">
-  <img src="docs/animations/smoothing.gif" width="85%" alt="One plant over one week: couples switch to equal-cost profiles as the daily limit tightens, and the busiest day drops from five trucks to two">
-</p>
-<p align="center"><sub>Tightening the limit on the busiest day while every couple keeps a plan of equal cost (small made-up example, one week; the real indicator below also counts the peak of each week).</sub></p>
 
 Each couple $k$ of a plant keeps its candidate plans $q \in Q_k$ with the profile chosen above. Plan $q$ costs $c_{kq}$ and receives $\tau_{kq}(d)$ trucks on date $d$. With binary variables $x_{kq}$ (plan $q$ chosen for couple $k$), the peak $y_w$ of each week $w$ and the peak $z$ of the period, the **integer linear programme** solved with SciPy / HiGHS is
 
@@ -119,7 +114,6 @@ The run settings (objective, smoothing budget, early-delivery window, allowed pr
 
 ```
 main.py                                  command line: run, serve
-docs/animations/                         README animations and the script that draws them
 src/delivery_schedule_optimization/
   io/            reading the inputs (CSV, rate sheet PDF)
   preparation/   data-quality rules and imputation
