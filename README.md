@@ -32,11 +32,56 @@ flowchart LR
     D3 -.-> E
 ```
 
-An edge *i → j* means: leave on day *i* with every need due between day *i* and day *j*. Its weight is the cost of that departure — the needs are packed line by line into trucks and each truck is priced from the distance × weight grid. An edge is forbidden if it would deliver a need more than 7 days early. The graph is acyclic (edges only go forward in time), so the **cheapest plan is a shortest path**, found exactly by dynamic programming — the same structure as dynamic lot sizing with demand time windows. Criteria are compared in order (trucks over capacity, cost, number of trucks, days of advance). When the best path does not respect the "same weekdays every week" rule, a second pass extends each node with the days already used and the busiest week.
+**Notation.** For one couple, each need $n$ has a due date $t_n$, a weight $w_n$ and a volume $v_n$; the supplier is at distance $\delta$. For a candidate set of weekdays $D$, the possible departure dates are $d_1 < d_2 < \dots < d_m$ (the days of $D$ from the start of the plan to the last need, a public holiday being moved to the previous working day). Set $d_{m+1} = +\infty$.
+
+**Edges.** An edge $i \to j$ ($i < j \le m+1$) means: leave on $d_i$ with the needs
+
+```math
+S(i,j) = \{\, n : d_i \le t_n < d_j \,\}.
+```
+
+It exists only if $S(i,j) \neq \emptyset$ and no need leaves more than $A = 7$ days early:
+
+```math
+\max_{n \in S(i,j)} \,(t_n - d_i) \le A .
+```
+
+Its weight is a vector compared in lexicographic order,
+
+```math
+c(i,j) = \Big(\, o(i,j),\ \ \sum_{b \in P(S(i,j))} \pi\Big(\delta, \sum_{n \in b} w_n\Big),\ \ |P(S(i,j))|,\ \ \sum_{n \in S(i,j)} (t_n - d_i) \Big),
+```
+
+where $P(S)$ packs the lines of $S$ into trucks of capacity $W$ kg and $V$ m³, $\pi(\delta, \cdot)$ is the price of one truck read from the carrier's distance × weight grid (times its margin and diesel surcharge), and $o$ flags a departure whose measured loads (imputed lines excluded) need more than one truck — compared first only if the user asks to add delivery days rather than trucks; the last two terms are the number of trucks and the days of advance.
+
+**Recurrence.** Writing $\oplus$ for the component-wise sum and taking minima in lexicographic order,
+
+```math
+F(j) = \min_{\substack{i < j \\ (i \to j)\ \text{exists}}} \big( F(i) \oplus c(i,j) \big), \qquad
+F(j) = 0 \ \text{ if } d_j \le \min_n t_n, \qquad
+F^\star = \min_{i} \big( F(i) \oplus c(i, m{+}1) \big).
+```
+
+The graph is acyclic (edges only go forward in time), so $F^\star$ is the **cost of the best plan, a shortest path**, computed exactly in $O(m^2)$ edge evaluations — the structure of dynamic lot sizing with demand time windows. The early-delivery condition is monotone in $i$: once an edge into $j$ is forbidden, every edge from an earlier departure is too, which cuts the inner loop.
+
+**Same weekdays every week.** When the best path does not use every day of $D$, or never reaches $|D|$ departures in one week, a second pass runs the same recurrence on an extended state $(j, \text{days used}, \text{busiest week reached}, \text{week}, \text{count})$ and keeps only the paths that use every day of $D$ and fill $|D|$ departures in at least one week.
 
 ### All couples of a plant: smoothing
 
-Each couple keeps a few candidate plans. For each plant, an **integer linear programme** (SciPy / HiGHS) picks one plan per couple so that deliveries are spread over the week, without increasing the cost — or within an extra-cost budget set by the user.
+Each couple $k$ of a plant keeps its candidate plans $q \in Q_k$ with the profile chosen above. Plan $q$ costs $c_{kq}$ and receives $\tau_{kq}(d)$ trucks on date $d$. With binary variables $x_{kq}$ (plan $q$ chosen for couple $k$), the peak $y_w$ of each week $w$ and the peak $z$ of the period, the **integer linear programme** solved with SciPy / HiGHS is
+
+```math
+\begin{aligned}
+\min_{x,\,y,\,z}\quad & \sum_{k}\sum_{q \in Q_k} c_{kq}\, x_{kq} \\
+\text{s.t.}\quad & \sum_{q \in Q_k} x_{kq} = 1 && \forall k \\
+& \sum_{k}\sum_{q \in Q_k} \tau_{kq}(d)\, x_{kq} \le y_{w(d)} && \forall d \\
+& y_w \le z && \forall w \\
+& \sum_{w} y_w + z \le L \\
+& x_{kq} \in \{0,1\},\quad y_w,\, z \ge 0 .
+\end{aligned}
+```
+
+The left-hand side of the last constraint is the plant's **smoothing indicator** $I$: the busiest day of each week, summed over the weeks, plus the busiest day of the whole period. Solving first without it, then with $L = I^{(t)} - 1$ until the problem becomes infeasible or the cost exceeds the budget, gives the **exact cost / smoothing frontier** of the plant: for every level of $I$, the cheapest choice of one plan per couple. The plants are independent, so their frontiers are computed in parallel; the extra-cost budget $\beta\, C_0$ ($C_0$ the cost before smoothing) is then shared between plants by merging their Pareto frontiers and keeping the combination with the lowest $\sum I$, then the lowest cost, among those with total cost at most $(1+\beta)\, C_0$. With $\beta = 0$ the planner only spreads deliveries among plans of equal cost.
 
 ## Running it
 
